@@ -29,15 +29,20 @@ class Transaction:
 
     def __post_init__(self) -> None:
         # Frozen records stay valid after construction, regardless of their source.
+        # The id is checked first so every other error can name the transaction.
+        object.__setattr__(self, "id", validate_id(self.id))
         for field, validator in (
-            ("id", validate_id),
             ("date", validate_date),
             ("kind", validate_kind),
             ("category", validate_category),
             ("amount", validate_amount),
             ("currency", validate_currency),
         ):
-            object.__setattr__(self, field, validator(getattr(self, field)))
+            try:
+                value = validator(getattr(self, field))
+            except ValidationError as error:
+                raise ValidationError(f"transaction {self.id}: {error}") from error
+            object.__setattr__(self, field, value)
 
     @classmethod
     def from_record(cls, record: Mapping[str, str]) -> Self:
@@ -50,11 +55,5 @@ class Transaction:
             raise ValidationError(
                 f"unexpected fields: {', '.join(sorted(unexpected))}."
             )
-        return cls(
-            id=record["id"],
-            date=validate_date(record["date"]),
-            kind=record["kind"],
-            category=record["category"],
-            amount=validate_amount(record["amount"]),
-            currency=record["currency"],
-        )
+        # Raw values go straight in: __post_init__ validates and converts them.
+        return cls(**{field: record[field] for field in TRANSACTION_FIELDS})

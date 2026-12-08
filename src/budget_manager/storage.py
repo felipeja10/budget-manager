@@ -8,7 +8,14 @@ from tempfile import NamedTemporaryFile
 
 from budget_manager.models import Transaction
 from budget_manager.services import validate_transactions
-from budget_manager.validation import TRANSACTION_FIELDS, ValidationError
+from budget_manager.validation import (
+    TRANSACTION_FIELDS,
+    ValidationError,
+    validate_header,
+)
+
+# Single source of truth for the default store, relative to the working directory.
+DEFAULT_TRANSACTIONS_PATH = Path("data/transactions.csv")
 
 
 def load_transactions(file_path: str | Path) -> list[Transaction]:
@@ -18,23 +25,16 @@ def load_transactions(file_path: str | Path) -> list[Transaction]:
     with Path(file_path).open(newline="", encoding="utf-8-sig") as source:
         reader = csv.reader(source, strict=True)
         try:
-            header = next(reader, None)
-            if (
-                header is None
-                or len(header) != len(TRANSACTION_FIELDS)
-                or set(header) != set(TRANSACTION_FIELDS)
-            ):
-                raise ValidationError(
-                    "CSV header must contain each field exactly once: "
-                    + ",".join(TRANSACTION_FIELDS)
-                )
+            header = validate_header(next(reader, None))
             for values in reader:
                 try:
                     if len(values) != len(header):
                         raise ValidationError("expected exactly six CSV fields.")
                     transaction = Transaction.from_record(dict(zip(header, values)))
                     if transaction.id in seen_ids:
-                        raise ValidationError(f"duplicate id {transaction.id!r}.")
+                        raise ValidationError(
+                            "duplicate id found; every id must be unique."
+                        )
                 except ValidationError as error:
                     raise ValidationError(f"row {reader.line_num}: {error}") from error
                 seen_ids.add(transaction.id)
@@ -43,6 +43,29 @@ def load_transactions(file_path: str | Path) -> list[Transaction]:
             raise ValidationError(
                 f"row {reader.line_num}: malformed CSV: {error}"
             ) from error
+    return transactions
+
+
+class EmptyDatasetError(ValidationError):
+    """The transaction file exists but holds no transactions."""
+
+
+def load_dataset(file_path: str | Path) -> list[Transaction]:
+    """Load transactions for reading or analysis.
+
+    Unlike ``load_transactions`` (which ``add`` uses to start a new file), this
+    requires the file to exist and to contain at least one transaction.
+    """
+    path = Path(file_path)
+    if not path.is_file():
+        raise FileNotFoundError(f"transaction file not found: {path}")
+    if path.stat().st_size == 0:
+        raise EmptyDatasetError(f"transaction file is empty: {path}")
+    transactions = load_transactions(path)
+    if not transactions:
+        raise EmptyDatasetError(
+            f"no transactions found in {path}; the file only has a header."
+        )
     return transactions
 
 

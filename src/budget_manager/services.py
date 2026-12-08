@@ -20,7 +20,7 @@ def validate_transactions(transactions: Iterable[Transaction]) -> list[Transacti
         if not isinstance(transaction, Transaction):
             raise ValidationError("transactions must contain Transaction objects.")
         if transaction.id in seen_ids:
-            raise ValidationError(f"duplicate id {transaction.id!r}.")
+            raise ValidationError("duplicate id found; every id must be unique.")
         seen_ids.add(transaction.id)
         result.append(transaction)
     return result

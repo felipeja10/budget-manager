@@ -31,6 +31,28 @@ class ValidationError(ValueError):
     """A transaction contains invalid input."""
 
 
+def validate_header(labels) -> list[str]:
+    """Require exactly the six transaction column labels, in any order."""
+    labels = list(labels or [])
+    expected = len(TRANSACTION_FIELDS)
+    names = ",".join(TRANSACTION_FIELDS)
+    if len(labels) > expected:
+        raise ValidationError(
+            f"CSV header: more than {expected} columns were found "
+            f"({len(labels)}); expected: {names}"
+        )
+    if len(labels) < expected:
+        raise ValidationError(
+            f"CSV header: less than {expected} columns were found "
+            f"({len(labels)}); expected: {names}"
+        )
+    if set(labels) != set(TRANSACTION_FIELDS):
+        raise ValidationError(
+            f"CSV header must contain each field exactly once: {names}"
+        )
+    return labels
+
+
 def validate_id(value: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValidationError("id must be a non-empty string.")
@@ -50,7 +72,8 @@ def validate_date(value: str | date) -> date:
 
 
 def validate_amount(value: str | Decimal | int) -> Decimal:
-    """Parse money without binary floating point; require a finite positive value."""
+    """Parse money without binary floating point; require a finite positive value
+    with at most two decimal places."""
     if isinstance(value, bool) or not isinstance(value, (str, Decimal, int)):
         raise ValidationError(
             "amount must be a number supplied as text, Decimal, or integer."
@@ -61,6 +84,10 @@ def validate_amount(value: str | Decimal | int) -> Decimal:
         raise ValidationError(f"amount {value!r} must be a valid number.") from None
     if not amount.is_finite() or amount <= 0:
         raise ValidationError("amount must be finite and greater than 0.")
+    if amount.as_tuple().exponent < -2:
+        raise ValidationError(
+            f"amount {value!r} must have no more than 2 decimal places."
+        )
     return amount
 
 

@@ -190,7 +190,7 @@ def test_default_file_uses_current_directory(tmp_path, monkeypatch, capsys):
     main(
         [
             "add",
-            "0.001",
+            "0.01",
             "--date",
             "2026-09-04",
             "--kind",
@@ -202,19 +202,36 @@ def test_default_file_uses_current_directory(tmp_path, monkeypatch, capsys):
     capsys.readouterr()
     assert (tmp_path / "data" / "transactions.csv").exists()
     main(["summary"])
-    assert "Balance: -0.001 EUR" in capsys.readouterr().out
+    assert "Balance: -0.01 EUR" in capsys.readouterr().out
 
 
-def test_empty_csv_summary_and_list(tmp_path, capsys):
+@pytest.mark.parametrize("command", ["summary", "list"])
+def test_header_only_csv_is_rejected_by_read_commands(tmp_path, capsys, command):
     path = tmp_path / "transactions.csv"
     save_transactions(path, [])
-    main(["summary", "--file", str(path)])
-    assert (
-        capsys.readouterr().out
-        == "Income: 0.00 EUR\nExpenses: 0.00 EUR\nBalance: 0.00 EUR\n"
-    )
-    main(["list", "--file", str(path)])
-    assert capsys.readouterr().out == "id,date,kind,category,amount,currency\n"
+    with pytest.raises(SystemExit) as error:
+        main([command, "--file", str(path)])
+    assert error.value.code == 2
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert "no transactions found" in output.err
+
+
+def test_zero_byte_csv_is_rejected_by_validate(tmp_path, capsys):
+    path = tmp_path / "transactions.csv"
+    path.touch()
+    with pytest.raises(SystemExit) as error:
+        main(["validate", str(path)])
+    assert error.value.code == 2
+    assert "transaction file is empty" in capsys.readouterr().err
+
+
+def test_missing_file_message_names_the_path(tmp_path, capsys):
+    path = tmp_path / "missing.csv"
+    with pytest.raises(SystemExit) as error:
+        main(["summary", "--file", str(path)])
+    assert error.value.code == 1
+    assert "transaction file not found" in capsys.readouterr().err
 
 
 def test_absolute_path_works_after_process_restart_from_another_directory(tmp_path):
