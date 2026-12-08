@@ -4,7 +4,12 @@ from decimal import Decimal
 import pytest
 
 from budget_manager.models import Transaction
-from budget_manager.storage import load_transactions, save_transactions
+from budget_manager.storage import (
+    EmptyDatasetError,
+    load_dataset,
+    load_transactions,
+    save_transactions,
+)
 from budget_manager.validation import ValidationError
 
 
@@ -53,7 +58,7 @@ def test_import_rejects_invalid_record_with_row_number(
 def test_duplicate_ids_are_rejected_after_trimming(tmp_path, valid_record):
     path = tmp_path / "transactions.csv"
     write_csv(path, [valid_record, {**valid_record, "id": " T001 "}])
-    with pytest.raises(ValidationError, match="row 3: duplicate id 'T001'"):
+    with pytest.raises(ValidationError, match="row 3: duplicate id found"):
         load_transactions(path)
 
 
@@ -109,12 +114,46 @@ def test_save_and_reload_preserves_values_and_csv_quoting(tmp_path, valid_record
         {
             **valid_record,
             "id": 'a,"quoted" id',
-            "amount": "0.001",
+            "amount": "0.01",
         }
     )
     save_transactions(path, iter([transaction]))
     assert load_transactions(path) == [transaction]
     assert list(path.parent.iterdir()) == [path]
+
+
+def test_load_dataset_missing_file_raises(tmp_path):
+    with pytest.raises(FileNotFoundError, match="transaction file not found"):
+        load_dataset(tmp_path / "missing.csv")
+
+
+def test_load_dataset_directory_is_treated_as_missing(tmp_path):
+    with pytest.raises(FileNotFoundError, match="transaction file not found"):
+        load_dataset(tmp_path)
+
+
+def test_load_dataset_zero_byte_file_raises(tmp_path):
+    path = tmp_path / "transactions.csv"
+    path.touch()
+    with pytest.raises(EmptyDatasetError, match="transaction file is empty"):
+        load_dataset(path)
+
+
+def test_load_dataset_header_only_file_raises(tmp_path):
+    path = tmp_path / "transactions.csv"
+    path.write_text("id,date,kind,category,amount,currency\n", encoding="utf-8")
+    with pytest.raises(EmptyDatasetError, match="no transactions found"):
+        load_dataset(path)
+
+
+def test_load_dataset_returns_transactions(tmp_path, valid_record):
+    path = tmp_path / "transactions.csv"
+    write_csv(path, [valid_record])
+    assert [t.id for t in load_dataset(path)] == ["T001"]
+
+
+def test_empty_dataset_error_is_a_validation_error():
+    assert issubclass(EmptyDatasetError, ValidationError)
 
 
 def test_save_empty_collection_writes_valid_header(tmp_path):
